@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D-роза из признаний «Я люблю тебя»</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Шрифт Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,700;1,600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <!-- Three.js и OrbitControls через CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        :root {
+            --accent-color: #ff3377;
+            --accent-glow: rgba(255, 51, 119, 0.45);
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #090205;
+            font-family: 'Inter', sans-serif;
+            color: #fff;
+            touch-action: none;
+        }
+
+        .font-serif-display {
+            font-family: 'Cormorant Garamond', serif;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: radial-gradient(circle at center, #1d0710 0%, #090205 65%, #030001 100%);
+        }
+
+        /* Стеклянные панели */
+        .glass-panel {
+            background: rgba(18, 6, 12, 0.62);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 0 24px var(--accent-glow);
+        }
+
+        /* Экран блокировки */
+        #lock-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: radial-gradient(circle at center, rgba(35, 8, 20, 0.85) 0%, rgba(7, 2, 5, 0.96) 100%);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.9s;
+        }
+
+        #lock-screen.unlocked {
+            opacity: 0;
+            transform: scale(1.06);
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        /* Анимация ошибки пароля */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-8px); }
+            40% { transform: translateX(8px); }
+            60% { transform: translateX(-6px); }
+            80% { transform: translateX(6px); }
+        }
+        .shake {
+            animation: shake 0.45s ease-in-out;
+        }
+
+        /* Пульсация иконки сердца */
+        @keyframes heartbeat {
+            0%, 100% { transform: scale(1); }
+            15% { transform: scale(1.14); }
+            30% { transform: scale(1); }
+            45% { transform: scale(1.1); }
+        }
+        .heartbeat {
+            animation: heartbeat 2.4s infinite ease-in-out;
+        }
+
+        /* Неоновая кнопка */
+        .btn-accent {
+            background: linear-gradient(135deg, var(--accent-color), #a81548);
+            box-shadow: 0 6px 22px var(--accent-glow);
+            transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+        }
+        .btn-accent:hover {
+            filter: brightness(1.1);
+            transform: translateY(-1px);
+            box-shadow: 0 8px 28px var(--accent-glow);
+        }
+        .btn-accent:active {
+            transform: translateY(1px) scale(0.98);
+        }
+
+        /* Переключатели цвета */
+        .color-dot {
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .color-dot.active {
+            transform: scale(1.18);
+            box-shadow: 0 0 0 2px #fff, 0 0 16px var(--accent-glow);
+        }
+
+        /* Модальное окно настроек */
+        #settings-modal {
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+        }
+        #settings-modal.hidden-modal {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Контейнер для WebGL 3D-сцены -->
+    <div id="canvas-container"></div>
+
+    <!-- Верхняя панель: Счётчик признаний -->
+    <div id="hud-top" class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
+        <div class="glass-panel pointer-events-auto rounded-2xl px-4 py-2.5 flex items-center gap-3">
+            <span class="text-lg heartbeat">🌹</span>
+            <div>
+                <div class="text-xs uppercase tracking-widest text-white/60 leading-none">Собрано из</div>
+                <div class="text-sm sm:text-base font-semibold tracking-wide mt-0.5">
+                    <span id="phrase-counter" style="color: var(--accent-color)">22 001</span> признания
+                </div>
+            </div>
+        </div>
+
+        <button id="open-settings-btn" class="glass-panel pointer-events-auto rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center gap-2 hover:bg-white/10 transition active:scale-95">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+            </svg>
+            <span class="hidden sm:inline">Персонализировать</span>
+            <span class="sm:hidden">Изменить</span>
+        </button>
+    </div>
+
+    <!-- Подсказка о вращении -->
+    <div id="hint-badge" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-10 pointer-events-none text-[11px] sm:text-xs text-white/55 tracking-wide bg-black/30 px-3 py-1 rounded-full border border-white/10 backdrop-blur-sm whitespace-nowrap">
+        Вращайте и приближайте розу • Загляните в центр
+    </div>
+
+    <!-- Нижняя панель управления: Выбор цвета и сброс камеры -->
+    <div id="hud-bottom" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3">
+        <div class="glass-panel rounded-full px-4 py-2.5 flex items-center gap-4">
+            <span class="text-xs text-white/60 hidden sm:inline">Цвет розы:</span>
+            <div class="flex items-center gap-3">
+                <button class="color-dot active w-7 h-7 rounded-full border border-white/30" data-theme="pink" title="Розовая" style="background: radial-gradient(circle at 30% 30%, #ff85ad, #ff3377);"></button>
+                <button class="color-dot w-7 h-7 rounded-full border border-white/30" data-theme="red" title="Красная" style="background: radial-gradient(circle at 30% 30%, #ff6b6b, #ff1a1a);"></button>
+                <button class="color-dot w-7 h-7 rounded-full border border-white/30" data-theme="white" title="Белая" style="background: radial-gradient(circle at 30% 30%, #ffffff, #f2d7e3);"></button>
+            </div>
+            <div class="h-5 w-px bg-white/15"></div>
+            <button id="reset-camera-btn" title="Вернуть камеру" class="text-white/75 hover:text-white transition p-1 active:scale-90">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- Экран блокировки (замок по дате знакомства) -->
+    <div id="lock-screen">
+        <div id="lock-card" class="glass-panel w-full max-w-sm rounded-3xl p-7 text-center relative overflow-hidden">
+            <!-- Декоративное свечение -->
+            <div class="w-16 h-16 mx-auto mb-5 rounded-full flex items-center justify-center border border-white/20 heartbeat" style="background: radial-gradient(circle, var(--accent-glow), transparent 70%);">
+                <span class="text-3xl">🌹</span>
+            </div>
+
+            <h1 class="font-serif-display text-3xl font-bold tracking-wide mb-2">Секретный сад</h1>
+            <p class="text-sm text-white/70 mb-6 leading-relaxed">
+                Введите дату вашего знакомства, чтобы открыть 3D-розу из 22&nbsp;001 признания.
+            </p>
+
+            <div class="space-y-3">
+                <input
+                    id="date-input"
+                    type="text"
+                    inputmode="numeric"
+                    placeholder="Например: 14.02.2025"
+                    class="w-full rounded-2xl bg-black/40 border border-white/20 px-4 py-3.5 text-center text-base tracking-widest text-white placeholder-white/35 focus:outline-none focus:border-pink-400 transition"
+                />
+                <div id="lock-error" class="text-xs text-rose-400 min-h-[16px]"></div>
+
+                <button id="unlock-btn" class="btn-accent w-full rounded-2xl py-3.5 text-sm font-semibold tracking-wide text-white cursor-pointer">
+                    Открыть розу
+                </button>
+
+                <button id="demo-unlock-btn" class="w-full rounded-2xl py-2.5 text-xs text-white/60 hover:text-white/90 hover:bg-white/5 transition cursor-pointer">
+                    Открыть без пароля (демо)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно персонализации -->
+    <div id="settings-modal" class="hidden-modal fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-6 relative">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="font-serif-display text-2xl font-bold">Персонализация</h2>
+                <button id="close-settings-btn" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition">✕</button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs text-white/65 mb-1.5 ml-1">Имя любимого человека (в центре розы)</label>
+                    <input id="input-name" type="text" maxlength="24" class="w-full rounded-xl bg-black/45 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-pink-400" />
+                </div>
+
+                <div>
+                    <label class="block text-xs text-white/65 mb-1.5 ml-1">Ваше послание</label>
+                    <textarea id="input-message" rows="2" maxlength="80" class="w-full rounded-xl bg-black/45 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-pink-400 resize-none"></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-white/65 mb-1.5 ml-1">Дата-пароль (например, 14.02.2025)</label>
+                    <input id="input-password" type="text" maxlength="16" class="w-full rounded-xl bg-black/45 border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-pink-400" />
+                </div>
+
+                <div class="pt-2 flex gap-2.5">
+                    <button id="save-settings-btn" class="btn-accent flex-1 rounded-xl py-3 text-sm font-semibold text-white">
+                        Сохранить и обновить
+                    </button>
+                    <button id="lock-again-btn" class="rounded-xl px-4 py-3 text-xs font-medium bg-white/10 hover:bg-white/20 transition" title="Снова показать экран блокировки">
+                        🔒
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================================
+           1. КОНФИГУРАЦИЯ И ТЕМЫ
+        ========================================================= */
+        const state = {
+            targetDate: '14.02.2025',
+            recipientName: 'Алина',
+            message: 'Ты — моя самая красивая вселенная ❤️',
+            theme: 'pink',
+            unlocked: false
+        };
+
+        const themes = {
+            pink: {
+                hex: '#ff3377',
+                glow: 'rgba(255, 51, 119, 0.45)',
+                petalCore: 0xff3377,
+                petalOuter: 0x8f0d3e,
+                textFill: '#ffe3ec',
+                textShadow: '#ff2b70',
+                particleColor: 0xff7aa8,
+                bgCenter: '#260815'
+            },
+            red: {
+                hex: '#ff1a1a',
+                glow: 'rgba(255, 26, 26, 0.45)',
+                petalCore: 0xff1f2d,
+                petalOuter: 0x5c0008,
+                textFill: '#ffdcdc',
+                textShadow: '#ff1a1a',
+                particleColor: 0xff5e5e,
+                bgCenter: '#210406'
+            },
+            white: {
+                hex: '#fff0f5',
+                glow: 'rgba(255, 240, 245, 0.35)',
+                petalCore: 0xfff5f8,
+                petalOuter: 0xa68995,
+                textFill: '#ffffff',
+                textShadow: '#f5b8ce',
+                particleColor: 0xfff0f5,
+                bgCenter: '#1b1418'
+            }
+        };
+
+        // Фразы «Я люблю тебя» на разных языках мира
+        const lovePhrases = [
+            'Я люблю тебя',
+            'I love you',
+            'Мен сени сүйөм',          // Кыргызский
+            'Men seni sevaman',         // Узбекский
+            'Мен сені жақсы көремін',   // Казахский
+            'Je t’aime',                // Французский
+            'Te amo',                   // Испанский
+            'Ti amo',                   // Итальянский
+            '愛してる',                   // Японский
+            '사랑해',                    // Корейский
+            'Ich liebe dich',           // Немецкий
+            'Seni seviyorum',           // Турецкий
+            'Eu te amo',                // Португальский
+            'أحبك',                     // Арабский
+            '我爱你',                    // Китайский
+            'Σ’ αγαπώ',                 // Греческий
+            'Ik hou van jou',           // Голландский
+            'Kocham Cię',               // Польский
+            'Jag älskar dig',           // Шведский
+            'Miluji tě',                // Чешский
+            'Te iubesc',                // Румынский
+            'Я тебе кохаю',             // Украинский
+            'Я цябе кахаю',             // Белорусский
+            'Ես քեզ սիրում եմ',         // Армянский
+            'მიყვარხარ'                 // Грузинский
+        ];
+
+        /* =========================================================
+           2. ИНИЦИАЛИЗАЦИЯ THREE.JS СЦЕНЫ
+        ========================================================= */
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x090205, 0.032);
+
+        const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 150);
+        const defaultCameraPos = new THREE.Vector3(0, 12.5, 11.5);
+        camera.position.copy(defaultCameraPos);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.25;
+        container.appendChild(renderer.domElement);
+
+        // OrbitControls для плавного вращения и приближения
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.055;
+        controls.enablePan = false;
+        controls.minDistance = 4.2;
+        controls.maxDistance = 26;
+        controls.maxPolarAngle = Math.PI * 0.62;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.55;
+
+        // Освещение сцены
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+        scene.add(ambientLight);
+
+        const coreLight = new THREE.PointLight(themes.pink.petalCore, 3.2, 22);
+        coreLight.position.set(0, 1.5, 0);
+        scene.add(coreLight);
+
+        const rimLight = new THREE.DirectionalLight(0xffb3cc, 1.2);
+        rimLight.position.set(8, 14, -6);
+        scene.add(rimLight);
+
+        // Группа для всей розы
+        const roseGroup = new THREE.Group();
+        scene.add(roseGroup);
+
+        /* =========================================================
+           3. ГЕНЕРАЦИЯ ТЕКСТОВЫХ ТЕКСТУР (CANVAS)
+        ========================================================= */
+        function createPetalTexture(themeKey) {
+            const t = themes[themeKey];
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Полупрозрачный градиент самого лепестка
+            const grad = ctx.createRadialGradient(256, 360, 20, 256, 256, 260);
+            if (themeKey === 'white') {
+                grad.addColorStop(0, 'rgba(255, 250, 252, 0.88)');
+                grad.addColorStop(0.65, 'rgba(230, 205, 218, 0.58)');
+                grad.addColorStop(1, 'rgba(150, 115, 130, 0.1)');
+            } else if (themeKey === 'red') {
+                grad.addColorStop(0, 'rgba(255, 45, 55, 0.82)');
+                grad.addColorStop(0.6, 'rgba(140, 8, 18, 0.62)');
+                grad.addColorStop(1, 'rgba(40, 0, 5, 0.1)');
+            } else {
+                grad.addColorStop(0, 'rgba(255, 70, 135, 0.82)');
+                grad.addColorStop(0.6, 'rgba(150, 12, 65, 0.62)');
+                grad.addColorStop(1, 'rgba(40, 0, 18, 0.1)');
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Рисуем множество строк с фразами «Я люблю тебя»
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = t.textShadow;
+            ctx.shadowBlur = 10;
+
+            const rows = 14;
+            for (let r = 0; r < rows; r++) {
+                const y = 32 + r * 34;
+                const fontSize = 18 + Math.sin((r / rows) * Math.PI) * 7;
+                ctx.font = `600 ${fontSize}px Inter, sans-serif`;
+                ctx.fillStyle = t.textFill;
+                ctx.globalAlpha = 0.55 + (r / rows) * 0.4;
+
+                const phrase1 = lovePhrases[(r * 3) % lovePhrases.length];
+                const phrase2 = lovePhrases[(r * 3 + 1) % lovePhrases.length];
+                const lineText = `${phrase1}  •  ${phrase2}  •  ${phrase1}`;
+                ctx.fillText(lineText, 256, y);
+            }
+
+            // Светящаяся каёмка по верхнему краю лепестка
+            ctx.globalAlpha = 0.85;
+            const rimGrad = ctx.createLinearGradient(0, 0, 0, 110);
+            rimGrad.addColorStop(0, t.textFill);
+            rimGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = rimGrad;
+            ctx.fillRect(0, 0, 512, 85);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        // Создание изогнутой геометрии лепестка
+        function createPetalGeometry() {
+            const geom = new THREE.PlaneGeometry(2.3, 2.7, 14, 14);
+            const pos = geom.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                let x = pos.getX(i);
+                let y = pos.getY(i);
+
+                // Нормализованные координаты
+                const nx = x / 1.15; // -1..1
+                const ny = Math.max(0, Math.min(1, (y + 1.35) / 2.7)); // 0..1 (защита от NaN в Math.pow)
+
+                // Форма лепестка: сужается к основанию, расширяется к верху
+                const widthScale = Math.sin(ny * Math.PI * 0.88) * 1.15 + 0.15;
+                x *= widthScale;
+
+                // Чашеобразный изгиб + лёгкий отгиб края наружу
+                const cup = (1 - Math.abs(nx) * 0.85) * Math.sin(ny * Math.PI) * 0.55;
+                const curl = Math.pow(ny, 2.4) * 0.85;
+                const z = cup - curl;
+
+                pos.setXYZ(i, x, y + 1.0, z);
+            }
+            geom.computeVertexNormals();
+            return geom;
+        }
+
+        // Построение 3D-розы по спирали Фибоначчи (золотой угол)
+        let petalMeshes = [];
+        let currentPetalTexture = createPetalTexture(state.theme);
+        const sharedPetalGeometry = createPetalGeometry();
+
+        function buildRose() {
+            const totalPetals = 110;
+            const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~137.5°
+
+            for (let i = 0; i < totalPetals; i++) {
+                const t = i / totalPetals; // 0 (центр) -> 1 (край)
+                const angle = i * goldenAngle;
+
+                // Радиус и высота раскрытия
+                const radius = 0.25 + Math.pow(t, 0.85) * 4.4;
+                const height = (1 - t) * 1.1 - Math.pow(t, 1.5) * 1.4;
+
+                const mat = new THREE.MeshStandardMaterial({
+                    map: currentPetalTexture,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.88 - t * 0.12,
+                    roughness: 0.35,
+                    metalness: 0.08,
+                    emissive: new THREE.Color(themes[state.theme].petalOuter),
+                    emissiveIntensity: 0.38
+                });
+
+                const mesh = new THREE.Mesh(sharedPetalGeometry, mat);
+                mesh.position.set(
+                    Math.cos(angle) * radius,
+                    height,
+                    Math.sin(angle) * radius
+                );
+
+                // Ориентация лепестка от центра и наклон раскрытия бутона
+                mesh.lookAt(0, height - 1.2, 0);
+                const tiltOut = 0.28 + Math.pow(t, 1.1) * 1.08;
+                mesh.rotateX(-tiltOut);
+
+                const scale = 0.48 + Math.pow(t, 0.72) * 1.45;
+                mesh.scale.set(scale, scale, scale);
+
+                // Сохраняем параметры для живой «дышащей» анимации
+                mesh.userData = {
+                    baseRotX: mesh.rotation.x,
+                    phase: i * 0.17,
+                    t: t
+                };
+
+                roseGroup.add(mesh);
+                petalMeshes.push(mesh);
+            }
+        }
+        buildRose();
+
+        /* =========================================================
+           4. СВЕТЯЩЕЕСЯ ИМЯ И ПОСЛАНИЕ В ЦЕНТРЕ РОЗЫ
+        ========================================================= */
+        let centerSprite = null;
+
+        function updateCenterMessage() {
+            if (centerSprite) {
+                roseGroup.remove(centerSprite);
+                centerSprite.material.map.dispose();
+                centerSprite.material.dispose();
+            }
+
+            const t = themes[state.theme];
+            const canvas = document.createElement('canvas');
+            canvas.width = 768;
+            canvas.height = 384;
+            const ctx = canvas.getContext('2d');
+
+            // Нежное свечение под текстом
+            const glow = ctx.createRadialGradient(384, 192, 10, 384, 192, 260);
+            glow.addColorStop(0, t.glow);
+            glow.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = glow;
+            ctx.fillRect(0, 0, 768, 384);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Имя
+            ctx.shadowColor = t.textShadow;
+            ctx.shadowBlur = 24;
+            ctx.font = '700 84px "Cormorant Garamond", serif';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(state.recipientName || 'Любимой', 384, 145);
+
+            // Послание
+            ctx.shadowBlur = 12;
+            ctx.font = '400 30px Inter, sans-serif';
+            ctx.fillStyle = t.textFill;
+            wrapText(ctx, state.message || 'Я люблю тебя', 384, 240, 620, 40);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            const mat = new THREE.SpriteMaterial({
+                map: tex,
+                transparent: true,
+                depthTest: false
+            });
+
+            centerSprite = new THREE.Sprite(mat);
+            centerSprite.position.set(0, 2.35, 0);
+            centerSprite.scale.set(5.2, 2.6, 1);
+            centerSprite.renderOrder = 999;
+            roseGroup.add(centerSprite);
+        }
+
+        function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+            const words = text.split(' ');
+            let line = '';
+            let lines = [];
+            for (let n = 0; n < words.length; n++) {
+                const testLine = line + words[n] + ' ';
+                if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+                    lines.push(line.trim());
+                    line = words[n] + ' ';
+                } else {
+                    line = testLine;
+                }
+            }
+            lines.push(line.trim());
+            const startY = y - ((lines.length - 1) * lineHeight) / 2;
+            lines.forEach((l, i) => ctx.fillText(l, x, startY + i * lineHeight));
+        }
+        updateCenterMessage();
+
+        /* =========================================================
+           5. ЧАСТИЦЫ / ЗВЁЗДНАЯ ПЫЛЬЦА ВОКРУГ РОЗЫ
+        ========================================================= */
+        const particleCount = 650;
+        const pGeom = new THREE.BufferGeometry();
+        const pPositions = new Float32Array(particleCount * 3);
+        for (let i = 0; i < particleCount; i++) {
+            const r = 3.5 + Math.random() * 19;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = (Math.random() - 0.5) * Math.PI * 0.85;
+            pPositions[i * 3] = r * Math.cos(theta) * Math.cos(phi);
+            pPositions[i * 3 + 1] = r * Math.sin(phi) + 1.5;
+            pPositions[i * 3 + 2] = r * Math.sin(theta) * Math.cos(phi);
+        }
+        pGeom.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+
+        const pMat = new THREE.PointsMaterial({
+            color: themes.pink.particleColor,
+            size: 0.14,
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const particles = new THREE.Points(pGeom, pMat);
+        scene.add(particles);
+
+        /* =========================================================
+           6. ПЕРЕКЛЮЧЕНИЕ ЦВЕТА ТЕМЫ В РЕАЛЬНОМ ВРЕМЕНИ
+        ========================================================= */
+        function applyTheme(themeKey) {
+            state.theme = themeKey;
+            const t = themes[themeKey];
+
+            document.documentElement.style.setProperty('--accent-color', t.hex);
+            document.documentElement.style.setProperty('--accent-glow', t.glow);
+            container.style.background = `radial-gradient(circle at center, ${t.bgCenter} 0%, #090205 65%, #030001 100%)`;
+
+            coreLight.color.setHex(t.petalCore);
+            pMat.color.setHex(t.particleColor);
+
+            const oldTex = currentPetalTexture;
+            currentPetalTexture = createPetalTexture(themeKey);
+
+            petalMeshes.forEach(mesh => {
+                mesh.material.map = currentPetalTexture;
+                mesh.material.emissive.setHex(t.petalOuter);
+                mesh.material.needsUpdate = true;
+            });
+            oldTex.dispose();
+
+            updateCenterMessage();
+
+            document.querySelectorAll('.color-dot').forEach(dot => {
+                dot.classList.toggle('active', dot.dataset.theme === themeKey);
+            });
+        }
+
+        document.querySelectorAll('.color-dot').forEach(btn => {
+            btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
+        });
+
+        /* =========================================================
+           7. ЛОГИКА ЭКРАНА БЛОКИРОВКИ И ПЕРСОНАЛИЗАЦИИ
+        ========================================================= */
+        const lockScreen = document.getElementById('lock-screen');
+        const lockCard = document.getElementById('lock-card');
+        const dateInput = document.getElementById('date-input');
+        const lockError = document.getElementById('lock-error');
+
+        function unlockExperience() {
+            state.unlocked = true;
+            lockScreen.classList.add('unlocked');
+            // Плавный наезд камеры при открытии
+            camera.position.set(0, 15, 16);
+        }
+
+        function checkPassword() {
+            const val = dateInput.value.trim().replace(/\s+/g, '');
+            if (val === state.targetDate) {
+                lockError.textContent = '';
+                unlockExperience();
+            } else {
+                lockError.textContent = `Неверная дата. Подсказка: ${state.targetDate}`;
+                lockCard.classList.remove('shake');
+                void lockCard.offsetWidth; // перезапуск анимации
+                lockCard.classList.add('shake');
+            }
+        }
+
+        document.getElementById('unlock-btn').addEventListener('click', checkPassword);
+        document.getElementById('demo-unlock-btn').addEventListener('click', unlockExperience);
+        dateInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') checkPassword();
+        });
+
+        // Сброс камеры
+        document.getElementById('reset-camera-btn').addEventListener('click', () => {
+            camera.position.copy(defaultCameraPos);
+            controls.target.set(0, 0.5, 0);
+            controls.update();
+        });
+
+        // Модальное окно персонализации
+        const settingsModal = document.getElementById('settings-modal');
+        const inputName = document.getElementById('input-name');
+        const inputMessage = document.getElementById('input-message');
+        const inputPassword = document.getElementById('input-password');
+
+        document.getElementById('open-settings-btn').addEventListener('click', () => {
+            inputName.value = state.recipientName;
+            inputMessage.value = state.message;
+            inputPassword.value = state.targetDate;
+            settingsModal.classList.remove('hidden-modal');
+        });
+
+        document.getElementById('close-settings-btn').addEventListener('click', () => {
+            settingsModal.classList.add('hidden-modal');
+        });
+
+        document.getElementById('save-settings-btn').addEventListener('click', () => {
+            state.recipientName = inputName.value.trim() || 'Любимой';
+            state.message = inputMessage.value.trim() || 'Я люблю тебя';
+            state.targetDate = inputPassword.value.trim() || '14.02.2025';
+            updateCenterMessage();
+            settingsModal.classList.add('hidden-modal');
+        });
+
+        document.getElementById('lock-again-btn').addEventListener('click', () => {
+            settingsModal.classList.add('hidden-modal');
+            dateInput.value = '';
+            lockError.textContent = '';
+            lockScreen.classList.remove('unlocked');
+        });
+
+        // Закрытие модального окна по клику на фон
+        settingsModal.addEventListener('click', (e) => {
+            if (e.target === settingsModal) settingsModal.classList.add('hidden-modal');
+        });
+
+        /* =========================================================
+           8. АДАПТИВНОСТЬ И ЦИКЛ АНИМАЦИИ
+        ========================================================= */
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const elapsed = clock.getElapsedTime();
+
+            // Лёгкое «дыхание» лепестков
+            for (let i = 0; i < petalMeshes.length; i++) {
+                const m = petalMeshes[i];
+                m.rotation.x = m.userData.baseRotX + Math.sin(elapsed * 0.9 + m.userData.phase) * 0.025;
+            }
+
+            // Плавное вращение пыльцы
+            particles.rotation.y = elapsed * 0.03;
+            particles.position.y = Math.sin(elapsed * 0.4) * 0.25;
+
+            // Нежное покачивание центрального имени
+            if (centerSprite) {
+                centerSprite.position.y = 2.35 + Math.sin(elapsed * 1.4) * 0.09;
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
